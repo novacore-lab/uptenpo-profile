@@ -1,0 +1,94 @@
+name: Publish UP TENPO profile
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**']
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: up-tenpo-pages
+  cancel-in-progress: false
+
+jobs:
+  import-assets:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import the verified static assets once
+        if: hashFiles('site/styles.css') == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s site/index.html
+          mkdir -p site/assets
+          cat > "$RUNNER_TEMP/site-checksums" <<'CHECKSUMS'
+          2a5c78934050976c6d3fb6c485baf2ec18497f8dd05d26d8d9aeaf2670f38883  styles.css
+          dfdfd7788d40bc49e8aa2147694801db6775d7057d62c7fa895154e8e595f532  motion.js
+          39d1393042f27f4343806996e361a819e0adaf854d048c185308d199c0ada00c  assets/hiburishima-map.webp
+          9242d0ac525b9077b9b00cdda6762292d80d20883fad50c1dc962c58fa3538b3  assets/hospitality-funeral.webp
+          9de3506ce86f26835f187d4dd1efdce4f0a1db82ff969f3df4c05cd1c46b7570  assets/hospitality-restaurant.webp
+          3b8a03fb5096ec35dd74344599537f6006f169b370dd1098dd4197e756ff8162  assets/illustration-career.webp
+          77f5417f249355f4538a9d04bcb0cecb1d296a8ef1c75d969670585ba7e75cef  assets/illustration-cost.webp
+          cfc04e5cb06f5cec259e893ac1155fcd465f5bf0c9a3af0393f45c54925a24d2  assets/illustration-line.webp
+          edf6986af2f94996f10f0b015a1630277145175198dc3cbc12858c98167cd4d3  assets/izumo-taisha.webp
+          a4bac9b1211f110f743dadb2449c5b1e04627511de9e3baef2f6c9da5d77b5c7  assets/line-registration-qr.png
+          36354469fb723dfb223f64fe9d1d8244ce736f54ce9074b0c1ef5e9312f1f126  assets/rikyu-portrait.jpg
+          c3041c63a697e913c5f620beee7f79fe93cd5c0eccf80b5bb2bff4b300c05953  assets/support-cost.webp
+          cf586549da7ddbff8b1660ff9156510e734d1cf79ea8097932cbfc4b1cda8a3b  assets/support-katteni.webp
+          c48693ac545dee6c2d5dae45bb20201e39354a29792773314d4b04572aa869cb  assets/support-line.webp
+          a1cac37e0194eb59514472a3e9507a342d4f0872ad2e7fa3670e298830f541da  assets/support-meo.webp
+          7ab26c9e85787fadfdd85e73039d25a3720ee98724dcdb573ba04e90f90d4737  assets/support-reloop.webp
+          f0acc07a97fe20980a8e3767b63b0a78aaac14fdc13718a92d4e122c4ed415a6  assets/tsuji.webp
+          6e96a1eea32f199b1a08257faaa0629b5913a3ed538b73028f2fa0f57ff39d5f  assets/up-tenpo-logo.png
+          CHECKSUMS
+          (
+            cd site
+            while read -r checksum file; do
+              curl --fail --silent --show-error --location --retry 2 --max-time 45 \
+                "https://uptenpo-shusaku-tsuji.uptenpo2026.chatgpt.site/$file" \
+                --output "$file"
+            done < "$RUNNER_TEMP/site-checksums"
+            sha256sum --check --strict "$RUNNER_TEMP/site-checksums"
+          )
+          touch site/.nojekyll
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- site
+          git commit -m 'Import verified UP TENPO static assets'
+          git push origin HEAD:main
+
+  build:
+    needs: import-assets
+    if: ${{ always() && (needs.import-assets.result == 'success' || needs.import-assets.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check site files
+        run: test -s site/index.html && test -s site/styles.css && test -s site/assets/up-tenpo-logo.png
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Deploy the site
+        id: pages
+        uses: actions/deploy-pages@v4
